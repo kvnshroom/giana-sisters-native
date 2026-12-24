@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-24
+
 ### Fixed
 
 - Windows: fullscreen (*FULLSCREEN: ON*, `F11`, `Alt+Enter`) could leave the game in its window. Fullscreen now always
