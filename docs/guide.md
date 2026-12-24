@@ -60,6 +60,7 @@ OPTIONS is a hub with three pages: VIDEO, SOUND and GENERAL. Every line shows a 
 - **Screen filter: sharp or CRT TV**: CRT TV makes the picture look like on a tube television (scanlines, glow, soft pixels).
 - **50 Hz mode**: the game runs at 50 frames per second like a European C64. In fullscreen it picks a 50, 100,
   150 or 200 Hz mode if your monitor has one, so every frame is shown evenly.
+  Not on Windows, where fullscreen keeps the mode of the desktop; *Smooth motion* helps there.
 - **Smooth motion: ON / OFF** (off by default, the original is the default). On 60/120/144 Hz monitors the picture is
   moved smoothly between the C64's frames. The game itself is not changed.
 

@@ -7,6 +7,7 @@ use giana_app::c30::{self, C30Run};
 use giana_app::cli::{self, Command, Options};
 use giana_app::display;
 use giana_app::firstrun;
+use giana_app::fullscreen;
 use giana_app::hints::InputState;
 use giana_app::menu::{self, nav_for_button, nav_for_key, nav_for_stick, AuthenticAvail, GameMode, Menu, ModuleInfo, Nav, OptionChange, Outcome, Search};
 use giana_app::modules::{self, Store};
@@ -84,13 +85,13 @@ const SDL_HINT: &str = "Is the SDL2 library installed? Fedora: sudo dnf install 
 const DISPLAY_HINT: &str = "Is a display connected, and is a desktop session (X11 or Wayland) running? Without a display the game cannot start.";
 
 /// Fullscreen on or off. With `want_50hz` the fullscreen takes a display mode of 50, 100, 150 or 200 Hz if the display has
-/// one (see `giana_app::display` for why), otherwise it stays the desktop mode. Returns how many frames of the display one
+/// one (see `giana_app::display` for why; not on Windows, see `giana_app::fullscreen`), otherwise it stays the desktop mode. Returns how many frames of the display one
 /// game step takes when the display now runs at such a rate (1 at 50 Hz, 2 at 100 Hz ...), 0 when it does not.
 fn apply_fullscreen(canvas: &mut Canvas<Window>, video: &sdl2::VideoSubsystem, mouse: &MouseUtil, on: bool, want_50hz: bool) -> u32 {
     let window = canvas.window_mut();
     let mut locked = false;
     let mut mode = if on { FullscreenType::Desktop } else { FullscreenType::Off };
-    if on && want_50hz {
+    if on && want_50hz && fullscreen::EXCLUSIVE {
         let found = (|| {
             let display = window.display_index().ok()?;
             let desktop = video.desktop_display_mode(display).ok()?;
@@ -109,12 +110,12 @@ fn apply_fullscreen(canvas: &mut Canvas<Window>, video: &sdl2::VideoSubsystem, m
             }
         }
     }
-    if let Err(e) = window.set_fullscreen(mode) {
+    if let Err(e) = fullscreen::set(window, mode) {
         eprintln!("giana-app: could not change the fullscreen mode: {e}");
         // an exclusive mode that fails: the desktop mode still works
         if locked {
             locked = false;
-            let _ = window.set_fullscreen(FullscreenType::Desktop);
+            let _ = fullscreen::set(window, FullscreenType::Desktop);
         }
     }
     mouse.show_cursor(!on);
@@ -585,8 +586,8 @@ where
                         }
                     }
                     Keycode::F11 => {
-                        let on = canvas.window().fullscreen_state() == FullscreenType::Off;
-                        let _ = canvas.window_mut().set_fullscreen(if on { FullscreenType::Desktop } else { FullscreenType::Off });
+                        let on = !fullscreen::is_on(canvas.window());
+                        let _ = fullscreen::set(canvas.window_mut(), if on { FullscreenType::Desktop } else { FullscreenType::Off });
                     }
                     _ => {}
                 },
@@ -1267,7 +1268,7 @@ fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
 
     let mut window = video_subsystem
-        .window("The Great Giana Sisters", (WIDTH * 3) as u32, (HEIGHT * 3) as u32)
+        .window("The Great Giana Sisters", fullscreen::WINDOW_SIZE.0, fullscreen::WINDOW_SIZE.1)
         .position_centered()
         .resizable()
         .build()

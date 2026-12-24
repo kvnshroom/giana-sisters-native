@@ -32,6 +32,9 @@ jobs:
       - run: cargo build --release --locked -p giana-app --features bundled-sdl
       - run: ./target/release/giana-app --version
         shell: bash
+      - name: Fullscreen on a real display
+        if: runner.os == 'Windows'
+        run: cargo run --release --locked -p giana-app --features bundled-sdl --example fullscreen_check
       - name: First start without game data
         if: runner.os == 'macOS'
         run: .github/scripts/first_start_smoke.sh target/release/giana-app

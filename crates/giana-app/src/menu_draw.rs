@@ -530,6 +530,7 @@ fn draw_video(fb: &mut Framebuffer, menu: &Menu, ctx: &DrawCtx) {
             Widescreen::On => "CHANGES HOW THE GAME PLAYS",
             Widescreen::Off => "",
         },
+        VideoItem::Display50 if cfg!(windows) => "NOT USED ON WINDOWS",
         VideoItem::Display50 if s.display_50 => "IN FULLSCREEN, IF THE SCREEN CAN",
         VideoItem::SmoothMotion => "FOR 60 HZ AND FASTER SCREENS",
         VideoItem::Crt | VideoItem::Display50 | VideoItem::Back => "",

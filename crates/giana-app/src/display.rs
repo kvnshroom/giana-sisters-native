@@ -47,6 +47,15 @@ pub fn is_odd_rate(hz: i32) -> bool {
     hz > 0 && refresh_factor(hz).is_none()
 }
 
+/// A window or display: x, y, width, height.
+pub type Area = (i32, i32, i32, i32);
+
+/// Whether the window fills the display. Two pixels of difference are allowed: with display scaling SDL rounds both.
+pub fn covers(window: Area, display: Area) -> bool {
+    let near = |a: i32, b: i32| (a - b).abs() <= 2;
+    near(window.0, display.0) && near(window.1, display.1) && near(window.2, display.2) && near(window.3, display.3)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,6 +103,17 @@ mod tests {
         assert_eq!(pick_mode(&[(320, 200, 50)], (1920, 1080)), None);
         assert_eq!(pick_mode(&[(3840, 2160, 50)], (1920, 1080)), None);
         assert_eq!(pick_mode(&[(3840, 2160, 200), (1920, 1080, 100)], (1920, 1080)), Some((1, 2)));
+    }
+
+    #[test]
+    fn a_window_that_stayed_a_window_does_not_cover_the_display() {
+        assert!(covers((0, 0, 1920, 1080), (0, 0, 1920, 1080)));
+        assert!(covers((-1536, 0, 1535, 864), (-1536, 0, 1536, 864)));
+        assert!(!covers((480, 240, 960, 600), (0, 0, 1920, 1080)));
+        // maximized: the taskbar is still there
+        assert!(!covers((0, 23, 1920, 1017), (0, 0, 1920, 1080)));
+        // the right size on the wrong display
+        assert!(!covers((1920, 0, 1920, 1080), (0, 0, 1920, 1080)));
     }
 
     #[test]

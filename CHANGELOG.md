@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: fullscreen (*FULLSCREEN: ON*, `F11`, `Alt+Enter`) could leave the game in its window. Fullscreen now always
+  uses the desktop's own mode, and the game checks that the window really fills the screen. *50 HZ MODE* has no effect on
+  Windows any more; *SMOOTH MOTION* evens out the scrolling there.
+
 ## [0.6.1] - 2026-11-18
 
 ### Changed

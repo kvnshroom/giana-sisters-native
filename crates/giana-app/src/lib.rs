@@ -7,6 +7,7 @@ pub mod cli;
 pub mod display;
 pub mod firstrun;
 pub mod fsutil;
+pub mod fullscreen;
 pub mod hints;
 pub mod menu;
 pub mod modules;
