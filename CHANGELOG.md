@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.6.2] - 2026-12-24
 
+Network play needs the new version on both computers.
+
 ### Fixed
 
 - Windows: fullscreen (*FULLSCREEN: ON*, `F11`, `Alt+Enter`) could leave the game in its window. Fullscreen now always
@@ -263,7 +265,8 @@ On top of the original game:
 - rebindable keyboard and game controller controls, stage select (`--stage N`)
 - prebuilt packages for Linux x86_64, Windows x86_64 and macOS (Apple Silicon and Intel)
 
-[Unreleased]: https://github.com/kvnshroom/giana-sisters-native/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/kvnshroom/giana-sisters-native/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/kvnshroom/giana-sisters-native/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/kvnshroom/giana-sisters-native/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/kvnshroom/giana-sisters-native/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kvnshroom/giana-sisters-native/compare/v0.4.1...v0.5.0
