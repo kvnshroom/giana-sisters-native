@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Widescreen: Giana (and anything else that flies that high) was torn apart when she jumped into the status bar: the part
+  over the text moved away with it, the rest was cut off.
+
 ## [0.6.2] - 2026-12-24
 
 Network play needs the new version on both computers.

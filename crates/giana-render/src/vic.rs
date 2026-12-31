@@ -218,7 +218,8 @@ pub fn render_vic(fb: &mut Framebuffer, v: &VicView) {
     render_vic_wide(fb, None, v);
 }
 
-/// [`render_vic`], and with `strips` the extra columns of the widescreen view beside it (the frame itself is the same).
+/// [`render_vic`], and with `strips` the extra columns of the widescreen view beside it. The frame itself is the same, but for
+/// the text of the status bar, which is spread over the wide picture.
 pub fn render_vic_wide(fb: &mut Framebuffer, strips: Option<&mut Strips>, v: &VicView) {
     let bands = [
         Band { view: v, xscroll: 0, hires: false },
@@ -427,7 +428,20 @@ fn sprite_pixels(sp: &SpriteDraw, mut put: impl FnMut(isize, isize, u8)) {
 /// ends up on top. `strips`: the extra columns of the widescreen view (`draw_strips`).
 fn draw(fb: &mut Framebuffer, strips: Option<&mut Strips>, bands: &[Band; 3], sprites: &[SpriteDraw], geo: Geometry) {
     let oy = geo.oy;
-    let fg = draw_background(fb, bands, geo);
+    let mut fg = draw_background(fb, bands, geo);
+    let hud = strips.as_ref().and_then(|strips| {
+        let groups = wide::hud_groups(bands[0].view.screen);
+        (!groups.is_empty()).then(|| (wide::hud_columns(&groups, strips.crop), groups))
+    });
+    if let Some((columns, _)) = &hud {
+        for y in 0..wide::HUD_LINES {
+            for x in geo.left..geo.right {
+                let (colr, front) = hud_pixel(&bands[0], y, columns[(x - geo.left) as usize + EXTRA]);
+                fb.pixels[(oy + y) * WIDTH + ORIGIN_X + x as usize] = c64_color(colr);
+                fg[y * 320 + x as usize] = front;
+            }
+        }
+    }
     for sp in sprites.iter().rev() {
         sprite_pixels(sp, |dx, dy, c| {
             if !visible(dx, dy, &geo) {
@@ -440,7 +454,9 @@ fn draw(fb: &mut Framebuffer, strips: Option<&mut Strips>, bands: &[Band; 3], sp
         });
     }
     if let Some(strips) = strips {
-        draw_strips(strips, bands, sprites, geo);
+        let (columns, groups) = hud.unwrap_or_default();
+        strips.hud = groups;
+        draw_strips(strips, bands, sprites, geo, &columns);
     }
 }
 
@@ -544,10 +560,20 @@ fn draw_background(fb: &mut Framebuffer, bands: &[Band; 3], geo: Geometry) -> Ve
     fg
 }
 
+/// Colour index and foreground flag of a pixel of the wide status bar: text line `y`, `column` from `wide::hud_columns`.
+fn hud_pixel(band: &Band, y: usize, column: Option<usize>) -> (u8, bool) {
+    let v = band.view;
+    let Some(x) = column else { return (v.bg[0], false) };
+    let i = y / 8 * 40 + x / 8;
+    let ch = v.screen.get(i).copied().unwrap_or(0) as usize;
+    let cc = v.color.get(i).copied().unwrap_or(0) & 0x0F;
+    cell_pixel(band, cc, v.chars.get(ch * 8 + y % 8).copied().unwrap_or(0), x % 8)
+}
+
 /// What the picture shows at pixel `x` (counted from the left edge of the character matrix, before the fine scroll) of a
 /// text line outside of the window, for the extra columns: colour index and foreground flag.
 ///
-/// The status bar lines are plain background (the status bar stays where it is, in the middle). In the cloud band the
+/// The status bar lines are plain background (its text comes from `hud_pixel`). In the cloud band the
 /// cells go on with the ring that the sky is made of (39 cells, it rotates), and in the playfield they come from the level
 /// map (`WideCols`); beyond the ends of the map the picture is the black border.
 fn strip_pixel(band: &Band, row: usize, line: usize, x: isize) -> (u8, bool) {
@@ -574,11 +600,10 @@ fn strip_pixel(band: &Band, row: usize, line: usize, x: isize) -> (u8, bool) {
 }
 
 /// The extra columns of the widescreen view: `EXTRA` pixels left of the window and right of it, drawn like the picture
-/// (same bands, fine scrolls, characters and sprites) from the cells that the screen does not have.
-fn draw_strips(strips: &mut Strips, bands: &[Band; 3], sprites: &[SpriteDraw], geo: Geometry) {
+/// (same bands, fine scrolls, characters and sprites) from the cells that the screen does not have. `hud`: the columns of the
+/// wide status bar (`wide::hud_columns`), empty when there is none.
+fn draw_strips(strips: &mut Strips, bands: &[Band; 3], sprites: &[SpriteDraw], geo: Geometry, hud: &[Option<usize>]) {
     let menu = strips.menu_dim;
-    strips.hud = wide::hud_groups(bands[0].view.screen);
-    strips.hud_bg = c64_color(bands[0].view.bg[0]);
     let mut fg = vec![false; 2 * EXTRA * 200];
     // picture x of the first pixel of both strips
     let first = [geo.left - EXTRA as isize, geo.right];
@@ -593,7 +618,11 @@ fn draw_strips(strips: &mut Strips, bands: &[Band; 3], sprites: &[SpriteDraw], g
         for side in 0..2usize {
             for sx in 0..EXTRA {
                 let x = first[side] + sx as isize;
-                let (colr, front) = strip_pixel(&band, y / 8, y % 8, x - band.xscroll as isize);
+                let (colr, front) = if y < wide::HUD_LINES && !hud.is_empty() {
+                    hud_pixel(&band, y, hud[(x - first[0]) as usize])
+                } else {
+                    strip_pixel(&band, y / 8, y % 8, x - band.xscroll as isize)
+                };
                 strips.side_mut(side)[y * EXTRA + sx] = wide::shade(colr, menu);
                 fg[(side * 200 + y) * EXTRA + sx] = front;
             }
@@ -753,5 +782,69 @@ mod tests {
         b.xy[0] = 200;
         assert_eq!(sprite_x(0.3, &a, &b), Some(100));
         assert_eq!(sprite_x(0.7, &a, &b), Some(200));
+    }
+
+    /// A frame with three groups in the status bar (solid blocks, colour 1, on background 6) and one solid sprite (colour 5)
+    /// whose first line is text line `y` and whose left edge is picture pixel `x`.
+    fn status_bar_with_sprite(x: usize, y: usize) -> VicSnapshot {
+        let mut s = snapshot(0);
+        s.chars[8..16].fill(0xFF);
+        s.color.fill(1);
+        s.bg = [6, 0, 0];
+        for col in [3, 4, 5, 6, 18, 19, 20, 34, 35, 36] {
+            s.screen[col] = 1;
+            s.screen[40 + col] = 1;
+        }
+        s.me = 1;
+        s.mem[64..127].fill(0xFF);
+        s.ptr[0] = 1;
+        s.spr_col[0] = 5;
+        s.xy[0] = (x + 24) as u8;
+        s.xy[16] = ((x + 24) >> 8) as u8;
+        s.xy[1] = (y + 50) as u8;
+        s
+    }
+
+    /// The composed wide frame, and the wide x (from the left edge of the playing area) of the pixels of colour `c` in text line `y`
+    fn wide_line(s: &VicSnapshot, crop: bool, y: usize, c: u8) -> Vec<usize> {
+        let (mut fb, mut strips) = (Framebuffer::new(), Strips::new());
+        strips.crop = crop;
+        render_vic_wide(&mut fb, Some(&mut strips), &s.view());
+        let all = wide::compose_frame(&fb, &strips);
+        let at = (ORIGIN_Y + y) * wide::WIDE_WIDTH + wide::PLAY_X;
+        (0..2 * EXTRA + wide::PLAY_W).filter(|&x| all[at + x] == c64_color(c)).collect()
+    }
+
+    #[test]
+    fn a_sprite_in_the_wide_status_bar_stays_in_one_piece() {
+        // over a group, over the edge of one, between two, and over the old edges of the picture
+        for x in [0usize, 20, 40, 100, 150, 200, 280, 300] {
+            for crop in [false, true] {
+                let s = status_bar_with_sprite(x, 6);
+                let below = wide_line(&s, crop, 20, 5);
+                assert_eq!(below, (x + EXTRA - 8..x + EXTRA - 8 + 24).collect::<Vec<_>>());
+                for y in 6..16 {
+                    assert_eq!(wide_line(&s, crop, y, 5), below, "x {x} crop {crop} line {y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_sprite_behind_the_characters_goes_behind_the_moved_status_bar() {
+        for crop in [false, true] {
+            let mut s = status_bar_with_sprite(40, 6);
+            s.me = 0;
+            let text = wide_line(&s, crop, 8, 1);
+            assert_eq!(text.len(), 80);
+            s.me = 1;
+            s.mdp = 1;
+            // on the last group's new place
+            let x = text[text.len() - 1] + 8 - EXTRA - 12;
+            s.xy[0] = (x + 24) as u8;
+            s.xy[16] = ((x + 24) >> 8) as u8;
+            assert_eq!(wide_line(&s, crop, 8, 1), text, "crop {crop}: the text is in front");
+            assert!(!wide_line(&s, crop, 8, 5).is_empty(), "crop {crop}: the rest of the sprite is shown");
+        }
     }
 }

@@ -10,7 +10,9 @@
 //! objects come and go beyond the edges of the wide picture (see `vic::draw_strips`).
 //!
 //! The strips are separate from the 384 x 272 frame buffer on purpose: the frame buffer, with everything that is drawn on it
-//! (pause menu, messages), stays the C64 frame, and [`compose`] puts the strips in at the last step.
+//! (pause menu, messages), stays the C64 frame, and [`compose`] puts the strips in at the last step. The one difference is
+//! the text of the status bar, which is spread over the wide picture ([`hud_columns`]). That is done while the background is
+//! drawn, before the sprites: a sprite in these lines (Giana at the top of a jump) must not be moved with the text.
 
 use crate::framebuffer::{Framebuffer, HEIGHT, WIDTH};
 use crate::palette::{c64_color, DARKER};
@@ -232,13 +234,11 @@ pub struct Strips {
     pub right: Vec<u32>,
     /// a menu stands over the game (it is dimmed): the strips take the same step darker
     pub menu_dim: bool,
-    /// the groups of cells of the status bar (first and last column, both included): [`compose`] spreads them over the wide
-    /// picture. Empty: no status bar on screen, nothing is moved.
+    /// the groups of cells of the status bar (first and last column, both included) that are spread over the wide picture.
+    /// Empty: no status bar on screen, nothing is moved. Set when the frame is drawn.
     pub hud: Vec<(usize, usize)>,
-    /// the background colour of the status bar lines
-    pub hud_bg: u32,
     /// the picture is shown without the border (`NO BORDER`, `FILL SCREEN`): only `EXTRA_CROP` pixels of each strip are
-    /// visible, and the status bar is spread over that width
+    /// visible, and the status bar is spread over that width (set it before the frame is drawn)
     pub crop: bool,
 }
 
@@ -250,7 +250,7 @@ impl Default for Strips {
 
 impl Strips {
     pub fn new() -> Self {
-        Self { left: vec![0xFF000000; EXTRA * PLAY_H], right: vec![0xFF000000; EXTRA * PLAY_H], menu_dim: false, hud: Vec::new(), hud_bg: 0xFF000000, crop: false }
+        Self { left: vec![0xFF000000; EXTRA * PLAY_H], right: vec![0xFF000000; EXTRA * PLAY_H], menu_dim: false, hud: Vec::new(), crop: false }
     }
 
     /// All black (a page over the game that has no picture behind it).
@@ -335,6 +335,18 @@ pub fn hud_home(group: (usize, usize)) -> usize {
     EXTRA + group.0 * 8 - 8
 }
 
+/// Where the pixels of the status bar lines come from: for every pixel of the wide playing area the text column (in pixels,
+/// 0..320) that is shown there, `None` for plain background. Every group is at its slot (see `hud_slots`).
+pub fn hud_columns(groups: &[(usize, usize)], crop: bool) -> Vec<Option<usize>> {
+    let mut out = vec![None; 2 * EXTRA + PLAY_W];
+    for (&(a, b), x) in groups.iter().zip(hud_slots(groups, crop)) {
+        for i in 0..(b - a + 1) * 8 {
+            out[x + i] = Some(a * 8 + i);
+        }
+    }
+    out
+}
+
 /// Puts the plain frame and the strips together: `out` is `WIDE_WIDTH` x `HEIGHT`. In the lines of the playing area the strips
 /// go between the border and the picture; the lines above and below are border, the frame goes in the middle of them.
 pub fn compose(fb: &Framebuffer, strips: &Strips, out: &mut [u32]) {
@@ -349,9 +361,6 @@ pub fn compose(fb: &Framebuffer, strips: &Strips, out: &mut [u32]) {
             dst[PLAY_X + EXTRA..PLAY_X + EXTRA + PLAY_W].copy_from_slice(&src[PLAY_X..PLAY_X + PLAY_W]);
             dst[PLAY_X + EXTRA + PLAY_W..PLAY_X + 2 * EXTRA + PLAY_W].copy_from_slice(&strips.right[sy * EXTRA..(sy + 1) * EXTRA]);
             dst[PLAY_X + 2 * EXTRA + PLAY_W..].copy_from_slice(&src[PLAY_X + PLAY_W..]);
-            if sy + 1 == HUD_LINES && !strips.hud.is_empty() {
-                spread_hud(out, strips);
-            }
         } else {
             dst[..EXTRA].fill(black);
             dst[EXTRA..EXTRA + WIDTH].copy_from_slice(src);
@@ -365,31 +374,6 @@ pub fn compose_frame(fb: &Framebuffer, strips: &Strips) -> Vec<u32> {
     let mut out = vec![0xFF000000; WIDE_WIDTH * HEIGHT];
     compose(fb, strips, &mut out);
     out
-}
-
-/// The status bar lines of the wide playing area: every group of cells is taken out of its place, the place is made background,
-/// and the groups are put in at their slots (see `hud_slots`). Nothing but the position of the cells changes.
-fn spread_hud(out: &mut [u32], strips: &Strips) {
-    let width = 2 * EXTRA + PLAY_W;
-    let slots = hud_slots(&strips.hud, strips.crop);
-    let at = |sy: usize| (ORIGIN_Y + sy) * WIDE_WIDTH + PLAY_X;
-    let blocks: Vec<Vec<u32>> = strips
-        .hud
-        .iter()
-        .map(|&g| {
-            let w = (g.1 - g.0 + 1) * 8;
-            (0..HUD_LINES).flat_map(|sy| out[at(sy) + hud_home(g)..at(sy) + hud_home(g) + w].to_vec()).collect()
-        })
-        .collect();
-    for sy in 0..HUD_LINES {
-        out[at(sy)..at(sy) + width].fill(strips.hud_bg);
-    }
-    for ((&g, &x), block) in strips.hud.iter().zip(&slots).zip(&blocks) {
-        let w = (g.1 - g.0 + 1) * 8;
-        for sy in 0..HUD_LINES {
-            out[at(sy) + x..at(sy) + x + w].copy_from_slice(&block[sy * w..(sy + 1) * w]);
-        }
-    }
 }
 
 #[cfg(test)]
